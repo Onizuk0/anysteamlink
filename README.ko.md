@@ -15,7 +15,7 @@
 </div>
 
 > [!WARNING]
-> **베타 버전 (`0.2.0-beta.1`):** AnySteamLink는 현재 **베타** 단계입니다. 모든 Linux 배포판, 데스크톱 환경, Windows 구성, GPU 및 클라이언트 기기에서 완전히 검증되지 않았습니다. 영상과 오디오는 암호화 없이 전송되므로 **신뢰할 수 있는 로컬 네트워크**에서만 사용하세요.
+> **베타 버전 (`0.2.0-beta.2`):** AnySteamLink는 현재 **베타** 단계입니다. 모든 Linux 배포판, 데스크톱 환경, Windows 구성, GPU 및 클라이언트 기기에서 완전히 검증되지 않았습니다. 영상과 오디오는 암호화 없이 전송되므로 **신뢰할 수 있는 로컬 네트워크**에서만 사용하세요.
 
 ---
 
@@ -42,7 +42,7 @@
 | **클라이언트 호환성** | **공식 Steam Link 앱**(Android, iOS, Steam Deck, TV)에서 바로 작동 | 별도의 Moonlight 클라이언트 설치 필요 |
 | **Steam과 공존** | **같은 PC에서 Steam과 동시에 실행** (`PC`와 `PC (ASL)`이 나란히 표시) | Steam Remote Play 워크플로를 대체하거나 충돌 |
 | **초저지연 PyroWave** | 최소 지연을 위한 내장 **Vulkan PyroWave** 웨이블릿 코덱 | 미지원 (H.264 / HEVC / AV1만 지원) |
-| **코덱 및 색상** | **H.264, HEVC, AV1, PyroWave**, **HDR10 (`BT.2020/PQ`)**, **YUV 4:4:4** | H.264, HEVC, AV1, HDR, YUV 4:4:4 |
+| **코덱 및 색상** | **H.264, HEVC, AV1, PyroWave**, **HDR10 (HEVC / AV1, `BT.2020/PQ`)**, **YUV 4:4:4 (PyroWave)** | H.264, HEVC, AV1, HDR, YUV 4:4:4 |
 | **Linux Wayland 및 X11** | 네이티브 **PipeWire ScreenCast** + X11 **NvFBC**; `.deb`, `.rpm`, Arch 패키지가 권한과 방화벽을 자동 설정 | 배포판에 따라 포털 또는 `cap_sys_admin` 수동 설정 필요 |
 | **인터페이스 및 UX** | 네이티브 **C++20 + SDL2** 앱, 라이트/다크 테마, **8개 언어**, 시스템 트레이 | 브라우저 기반 WebUI 설정 |
 | **원격 앱 런처** | PNG 커버, 실행/종료 명령, 작업 폴더를 지원하는 내장 전체 화면 **원격 런처** | 커버가 포함된 SDL 전체 화면 런처 없는 기본 앱 목록 |
@@ -54,28 +54,28 @@
 ## 주요 기능
 
 - **비디오 인코더:** H.264, HEVC, AV1 (NVENC / VAAPI / QSV / AMF / 소프트웨어) + **Vulkan PyroWave**.
-- **색상 및 화질:** HDR10 (`BT.2020/PQ`), YUV 4:4:4, 적응형 비트레이트, 최소/최대 비트레이트, FPS 및 해상도 제한, 인코딩 지연/화질 프리셋.
+- **색상 및 화질:** HDR10 (HEVC / AV1, `BT.2020/PQ`), YUV 4:4:4 (PyroWave), 적응형 비트레이트, 최소/최대 비트레이트, FPS 및 해상도 제한, 인코딩 지연/화질 프리셋.
 - **오디오:** Opus / PCM 최대 **7.1 채널** (`48 kHz`) 및 Linux 원격 마이크 라우팅.
-- **입력:** 마우스, 키보드, 터치, Linux 가상 게임패드 (`uinput`), **Mobile Touch** 레이아웃.
+- **입력:** 마우스, 키보드, 터치, Linux 가상 게임패드 (`uinput`) / Windows (`ViGEmBus`), **Mobile Touch** 레이아웃.
 - **검색 모드:** 기본 (UDP `27047` + `asl-discovery` / Windows 서비스로 UDP `27036` 공유), `--with-steam` (Linux `systemd-run`), `--standalone` (Steam 종료 시 UDP `27036` 직접 사용).
 - **시스템 트레이:** 닫기 시 트레이로 최소화, 활성 스트림 연결 해제, 창 다시 열기, 완전 종료.
 
 ---
 
-## 설치 (`0.2.0-beta.1`)
+## 설치 (`0.2.0-beta.2`)
 
-사전 빌드된 x86-64 패키지는 [`build/dist/`](build/dist/)에 있습니다:
+x86-64 패키지는 공개 후 [GitHub Releases](https://github.com/Onizuk0/anysteamlink/releases)에서 다운로드할 수 있습니다. 설치 명령은 다운로드한 패키지가 있는 폴더에서 실행하세요.
 
 ### Linux (네이티브 패키지)
-- **Debian / Ubuntu:** `sudo apt install ./build/dist/anysteamlink_0.2.0~beta1-1_amd64.deb`
-- **Fedora:** `sudo dnf install ./build/dist/anysteamlink-0.2.0~beta1-1.x86_64.rpm`
-- **Arch / CachyOS:** `sudo pacman -U ./build/dist/anysteamlink-0.2.0beta1-1-x86_64.pkg.tar.zst`
+- **Debian / Ubuntu:** `sudo apt install ./anysteamlink_0.2.0~beta2-1_amd64.deb`
+- **Fedora:** `sudo dnf install ./anysteamlink-0.2.0~beta2-1.x86_64.rpm`
+- **Arch / CachyOS:** `sudo pacman -U ./anysteamlink-0.2.0beta2-1-x86_64.pkg.tar.zst`
 
 ### Windows 10 / 11 (x64)
-- **설치 프로그램 (권장):** `build/dist/AnySteamLink-Setup-x64.exe` — 설치 경로 선택, 시작 메뉴/바탕 화면 바로가기, `AnySteamLinkDiscovery` 서비스 등록, Windows 방화벽 규칙, `Uninstall.exe` 포함.
-- **포터블 압축 파일:** `build/dist/AnySteamLink-Windows-x64.zip` — 압축 해제 후 설치 없이 바로 실행 가능.
+- **설치 프로그램 (권장):** `AnySteamLink-Setup-x64.exe` — 설치 경로 선택, 시작 메뉴/바탕 화면 바로가기, `AnySteamLinkDiscovery` 서비스 등록, Windows 방화벽 규칙, `Uninstall.exe` 포함.
+- **포터블 압축 파일:** `AnySteamLink-Windows-x64.zip` — 압축 해제 후 설치 없이 바로 실행 가능.
 
-> **Windows 참고:** Windows 가상 게임패드(`ViGEm`)는 아직 구현되지 않았으며, 마우스/키보드, 오디오, DXGI Desktop Duplication(HDR10 및 GDI 폴백), Vulkan PyroWave, 시스템 트레이가 지원됩니다.
+> **Windows 게임패드** — Xbox 360 컨트롤러 한 대를 에뮬레이트하려면 [ViGEmBus 1.22.0](https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0) 드라이버를 별도로 설치하세요. 설정에서 원격 제어와 가상 게임패드를 켜고 다시 연결하세요. 마우스와 키보드에는 드라이버가 필요하지 않습니다. XInput은 진동을 지원하며 모션 센서는 지원하지 않습니다.
 
 ---
 

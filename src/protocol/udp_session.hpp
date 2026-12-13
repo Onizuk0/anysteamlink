@@ -26,6 +26,11 @@ public:
     bool start(const IncomingStreamSession& req, uint16_t& out_bound_port);
     void stop();
     void disconnect() { running_ = false; }
+    // Called under cfg_mtx_ when the host saves more restrictive settings.
+    void restrict_input(bool allow_input, bool allow_gamepad) {
+        if (!allow_input) input_revoked_ = true;
+        if (!allow_gamepad) gamepad_revoked_ = true;
+    }
     void revoke(uint64_t id);
     bool cancel_pending(uint64_t id);
     void set_on_pad(std::function<void(uint16_t)> cb) { on_pad_ = std::move(cb); }
@@ -64,6 +69,7 @@ private:
     IScreenCapture* cap_ = nullptr;
     InputSink* input_sink_;
     std::unique_ptr<RemoteInput> input_;
+    std::atomic<bool> input_revoked_{false}, gamepad_revoked_{false};
     std::vector<uint8_t> early_hid_list_;
     bool enable_hid_ = false, enable_touch_ = false;
     std::function<void(uint16_t)> on_pad_;

@@ -52,6 +52,15 @@ struct VideoSettings {
     EncodeQuality quality = EncodeQuality::Auto;
     LatencyMode latency = LatencyMode::Low;
     bool show_overlay = false;
+
+    bool ffmpeg_enabled() const { return allow_h264 || allow_hevc || allow_av1; }
+    bool pyrowave_enabled() const { return allow_pyrowave && encoder.hardware; }
+    bool hdr_codec_enabled() const { return allow_hevc || allow_av1; }
+    EncoderOptions options_for(CodecPref selected) const {
+        auto options = encoder;
+        options.yuv444 &= selected == CodecPref::Pyrowave && pyrowave_enabled();
+        return options;
+    }
 };
 
 struct HostConfig : VideoSettings {
@@ -70,6 +79,7 @@ struct HostConfig : VideoSettings {
     bool use_nvfbc = false;
     bool allow_hdr = true;
     bool allow_input = true;
+    bool allow_gamepad = true;
     std::string portal_restore_token; // Только через настройки ПК
 
     // Optional connection PIN, requested by Steam Link before each stream.

@@ -155,8 +155,8 @@ bool PyrowaveEncoder::encode(const CapturedFrame& in, EncodedPacket& out) {
         dst[1] += size_t(view.y >> chroma_shift) * uv_stride + (view.x >> chroma_shift);
         dst[2] += size_t(view.y >> chroma_shift) * uv_stride + (view.x >> chroma_shift);
     }
-    const uint8_t* src_slices[1] = {in.rgba.data()};
-    int src_stride[1] = {in.width * 4};
+    const uint8_t* src_slices[4] = {in.rgba.data()};
+    int src_stride[4] = {in.width * 4};
     if (sws_scale(sws_, src_slices, src_stride, 0, in.height, dst, dst_stride) != view.height)
         return false;
 

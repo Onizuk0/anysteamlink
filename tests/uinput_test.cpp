@@ -162,6 +162,10 @@ int main() {
     }
     CHECK(keyboard.events.size() == 4 && keyboard.events[2].value == 0);
     CHECK(closed == 5);
+    next_fd = 0;
+    sink.start(false);
+    CHECK(next_fd == 3 && keyboard.created && mouse.created && pointer.created && !pad.created);
+    sink.stop();
     denied = true;
     sink.start();
     sink.emit(Device::Keyboard, EV_KEY, KEY_A, 1);

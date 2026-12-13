@@ -107,7 +107,8 @@ struct Limits {
 std::vector<EStreamVideoCodec> advertise_video(const VideoSettings& host, CodecProbe probe) {
     std::vector<EStreamVideoCodec> offer;
     for (auto codec : codecs) {
-        if (host.*codec.enabled && probe(codec.local, host.encoder)) {
+        if (codec.local == CodecPref::Pyrowave && !host.pyrowave_enabled()) continue;
+        if (host.*codec.enabled && probe(codec.local, host.options_for(codec.local))) {
             // Old INI files may contain a preference. Never override an explicit switch.
             if (host.codec == codec.local)
                 offer.insert(offer.begin(), codec.wire);
@@ -129,10 +130,6 @@ std::vector<VideoProfile> negotiate_video(const VideoSettings& host, const Incom
         return {};
     const auto selected = msg.config && msg.config->has_selected_video_codec ? msg.config->selected_video_codec
                                                                              : k_EStreamVideoCodecNone;
-    auto encoder = host.encoder;
-    encoder.nvidia &= !caps.disable_nvidia_hardware_encoding;
-    encoder.intel &= !caps.disable_intel_hardware_encoding;
-    encoder.amd &= !caps.disable_amd_hardware_encoding;
     auto quality = host.quality;
     if (quality == EncodeQuality::Auto)
         quality = c.has_quality && c.quality >= k_EStreamQualityFast && c.quality <= k_EStreamQualityBeautiful
@@ -161,7 +158,8 @@ std::vector<VideoProfile> negotiate_video(const VideoSettings& host, const Incom
     if (caps.has_maximum_burst_bitrate_kbps)
         base.kbps(caps.maximum_burst_bitrate_kbps);
 
-    bool client_pyrowave_yuv444 = false;
+    // Older clients omit the field. An explicit opt-out always wins.
+    bool client_pyrowave_yuv444 = true;
     int client_pyrowave_kbps = 0;
     for (unsigned u = 0; u < c.base.n_unknown_fields; ++u) {
         const auto& uf = c.base.unknown_fields[u];
@@ -189,9 +187,13 @@ std::vector<VideoProfile> negotiate_video(const VideoSettings& host, const Incom
         if (codec == std::end(codecs) || !(host.*codec->enabled) || !supports(wire, selected, c, caps))
             continue;
         auto lim = base;
-        auto codec_enc = encoder;
+        auto codec_enc = host.options_for(codec->local);
+        codec_enc.nvidia &= !caps.disable_nvidia_hardware_encoding;
+        codec_enc.intel &= !caps.disable_intel_hardware_encoding;
+        codec_enc.amd &= !caps.disable_amd_hardware_encoding;
         if (wire == k_EStreamVideoCodecPyrowave) {
-            codec_enc.yuv444 |= client_pyrowave_yuv444;
+            if (!host.pyrowave_enabled()) continue;
+            codec_enc.yuv444 &= client_pyrowave_yuv444;
             if (client_pyrowave_kbps > 0)
                 lim.kbps(client_pyrowave_kbps);
         } else {

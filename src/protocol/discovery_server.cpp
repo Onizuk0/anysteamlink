@@ -54,7 +54,11 @@ DiscoveryServer::~DiscoveryServer() { stop(); }
 
 bool DiscoveryServer::start(int search_pipe) {
     stop();
-    if (search_pipe >= FD_SETSIZE || (search_pipe >= 0 && cfg_.discovery_port == steam_port))
+    {
+        std::lock_guard lock(cfg_mtx_);
+        bound_port_ = cfg_.discovery_port;
+    }
+    if (search_pipe >= FD_SETSIZE || (search_pipe >= 0 && bound_port_ == steam_port))
         return false;
     sock_ = socket(AF_INET, datagram_flags, 0);
     if (sock_ < 0) return false;
@@ -64,7 +68,7 @@ bool DiscoveryServer::start(int search_pipe) {
     setsockopt(sock_, SOL_SOCKET, SO_BROADCAST, &one, sizeof(one));
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
-    addr.sin_port = htons(cfg_.discovery_port);
+    addr.sin_port = htons(bound_port_);
     if (bind(sock_, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
         close_socket(sock_);
         sock_ = -1;
@@ -72,7 +76,7 @@ bool DiscoveryServer::start(int search_pipe) {
     }
     searches_ = replies_ = 0;
     search_log_ = {};
-    search_mode_ = cfg_.discovery_port == steam_port ? SearchMode::Standalone : SearchMode::Checking;
+    search_mode_ = bound_port_ == steam_port ? SearchMode::Standalone : SearchMode::Checking;
     running_.store(true);
     worker_ = std::thread(&DiscoveryServer::worker_loop, this, search_pipe);
     return true;
@@ -149,7 +153,7 @@ bool DiscoveryServer::send_status(const sockaddr_in& to) {
         hname = cfg_.host_name;
         usr.has_steamid = 1; usr.steamid = cfg_.host_steam_id;
 
-        st.has_connect_port = 1; st.connect_port = cfg_.discovery_port;
+        st.has_connect_port = 1; st.connect_port = bound_port_;
     }
     st.has_version = 1; st.version = 8;
     st.has_min_version = 1; st.min_version = 6;
@@ -205,7 +209,7 @@ void DiscoveryServer::handle_packet(const sockaddr_in& from, const uint8_t* data
         auto* probe = cmsg_remote_client_broadcast_discovery__unpack(nullptr, blen, body);
         if (!probe) return;
         cmsg_remote_client_broadcast_discovery__free_unpacked(probe, nullptr);
-        answer_search(from, discovery_only ? steam_port : cfg_.discovery_port);
+        answer_search(from, discovery_only ? steam_port : bound_port_);
         return;
     }
     if (discovery_only || !client_id) return;
@@ -328,8 +332,9 @@ void DiscoveryServer::expire_pairing() {
     if (candidate_ && candidate_->request.expires <= now) candidate_.reset();
 }
 
-bool DiscoveryServer::authorize(const PairedClient& client) {
+bool DiscoveryServer::authorize(const PairedClient& client, uint64_t pin_revision) {
     std::scoped_lock lk(pin_mtx_, cfg_mtx_);
+    if (pin_revision != pin_revision_) return false;
     expire_pairing();
     if (candidate_ && candidate_->client.device_id == client.device_id &&
         candidate_->client.secret == client.secret) {
@@ -366,6 +371,7 @@ bool DiscoveryServer::set_stream_pin(const std::string& pin) {
     cfg_.stream_pin_enabled = updated.stream_pin_enabled;
     cfg_.stream_pin_salt = updated.stream_pin_salt;
     cfg_.stream_pin_hash = updated.stream_pin_hash;
+    ++pin_revision_; // Invalidate pending proofs and grants, even when enabling a PIN for the first time.
     return true;
 }
 
@@ -440,9 +446,11 @@ void DiscoveryServer::handle_stream(const sockaddr_in& from, uint64_t id, const 
     auto* req = cmsg_remote_device_streaming_request__unpack(nullptr, len, body);
     if (!req) return;
     std::optional<PairedClient> pc;
+    uint64_t pin_revision;
     {
         std::scoped_lock lk(pin_mtx_, cfg_mtx_);
         expire_pairing();
+        pin_revision = pin_revision_;
         if (req->has_client_id && req->client_id != cfg_.host_client_id) {
             cmsg_remote_device_streaming_request__free_unpacked(req, nullptr);
             return;
@@ -487,6 +495,8 @@ void DiscoveryServer::handle_stream(const sockaddr_in& from, uint64_t id, const 
         resp.result = k_ERemoteDeviceStreamingFailed;
     } else if (!udp) {
         resp.result = k_ERemoteDeviceStreamingTransportUnavailable;
+    } else if (completed && completed->pin_revision != pin_revision) {
+        resp.result = k_ERemoteDeviceStreamingPINRequired;
     } else if (!completed && !req->network_test &&
                !stream_pin_ok(*pc, req->has_pin ? req->pin.data : nullptr, req->has_pin ? req->pin.len : 0,
                               req->request_id)) {
@@ -505,7 +515,7 @@ void DiscoveryServer::handle_stream(const sockaddr_in& from, uint64_t id, const 
         resp.result = k_ERemoteDeviceStreamingBusy;
     } else if (!completed) {
         if (!proof_) {
-            PendingProof pending{from, id, req->request_id, Clock::now() + 1200ms, {body, body + len}, {}, {}};
+            PendingProof pending{from, id, req->request_id, Clock::now() + 1200ms, {body, body + len}, {}, {}, pin_revision};
             if (IHS_CryptoRandomBytes(pending.challenge.data(), pending.challenge.size()) == 0)
                 proof_ = std::move(pending);
         }
@@ -528,7 +538,7 @@ void DiscoveryServer::handle_stream(const sockaddr_in& from, uint64_t id, const 
         sess.network_test = req->network_test;
         sess.enable_input = req->enable_input_streaming;
         sess.audio_channels = !req->enable_audio_streaming ? 0 : audio_channel_limit(req->audio_channel_count);
-        sess.authorize = [this, client = *pc]() { return authorize(client); };
+        sess.authorize = [this, client = *pc, pin_revision]() { return authorize(client, pin_revision); };
         resp.result = k_ERemoteDeviceStreamingFailed;
         // Use a 16-byte session key on the compatibility path. The long-term
         // pairing secret and authentication HMAC stay 32 bytes in both modes.
@@ -627,7 +637,7 @@ void DiscoveryServer::answer_search(const sockaddr_in& from, uint16_t port) {
     inet_ntop(AF_INET, &from.sin_addr, ip, sizeof(ip));
     std::printf("[ASL/Discovery] Search %s:%u via UDP %u, reply from %u %s\n",
                 ip, ntohs(from.sin_port), port,
-                cfg_.discovery_port, sent ? "sent" : "failed");
+                bound_port_, sent ? "sent" : "failed");
     std::fflush(stdout);
 }
 
@@ -648,7 +658,7 @@ void DiscoveryServer::worker_loop(int search_pipe) {
         next_broadcast = Clock::time_point::min();
         search_mode_ = SearchMode::Checking;
     };
-    const bool standalone = cfg_.discovery_port == steam_port;
+    const bool standalone = bound_port_ == steam_port;
     uint8_t buf[4096];
     while (running_.load()) {
         auto now = Clock::now();
@@ -755,7 +765,7 @@ void DiscoveryServer::worker_loop(int search_pipe) {
     }
 #else
     (void)search_pipe;
-    const bool standalone = cfg_.discovery_port == steam_port;
+    const bool standalone = bound_port_ == steam_port;
     HANDLE pipe = INVALID_HANDLE_VALUE;
     bool pipe_ready = false;
     Socket fallback_sock = -1;

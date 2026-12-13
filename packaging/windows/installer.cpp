@@ -19,7 +19,7 @@
 namespace {
 
 constexpr char kMagic[8] = {'A', 'S', 'L', 'S', 'E', 'T', 'U', 'P'};
-constexpr wchar_t kVersion[] = L"0.2.0-beta.1";
+constexpr wchar_t kVersion[] = L"0.2.0-beta.2";
 
 enum : int {
     IDC_PATH_EDIT = 101,
@@ -524,7 +524,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SetTextColor(hdc, RGB(245, 247, 250));
         HGDIOBJ old_f = SelectObject(hdc, g_font_title);
         RECT t1{scale_dpi(76, dpi), scale_dpi(15, dpi), rc.right - scale_dpi(20, dpi), scale_dpi(44, dpi)};
-        DrawTextW(hdc, L"AnySteamLink Setup (0.2.0-beta.1)", -1, &t1, DT_SINGLELINE | DT_NOPREFIX);
+        DrawTextW(hdc, L"AnySteamLink Setup (0.2.0-beta.2)", -1, &t1, DT_SINGLELINE | DT_NOPREFIX);
 
         SetTextColor(hdc, RGB(168, 178, 195));
         SelectObject(hdc, g_font_sub);

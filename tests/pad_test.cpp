@@ -1,4 +1,5 @@
 #include "input/remote_pad.hpp"
+#include "windows/xbox_report.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <zlib.h>
@@ -12,6 +13,15 @@ using namespace asl;
         }                                                                                                         \
     } while (false)
 int main() {
+    CHECK(xbox_report({}) == XboxReport{});
+    GamepadState sample;
+    sample.axes = {-32768, -32768, 32767, 32767, -1, 32767};
+    sample.buttons = (1 << 0) | (1 << 5) | (1 << 11) | (1 << 14);
+    CHECK((xbox_report(sample) == XboxReport{0x1409, 0, 255, -32768, 32767, 32767, -32767}));
+    sample.axes[4] = 16384;
+    sample.buttons = 0xffff;
+    CHECK(xbox_report(sample).left_trigger == 128 && xbox_report(sample).buttons == 0xf7f0);
+
     uint32_t id = 0;
     int starts = 0, resyncs = 0, updates = 0;
     std::vector<std::vector<uint8_t>> writes;

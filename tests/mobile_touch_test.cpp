@@ -14,8 +14,9 @@ using namespace asl;
 namespace {
 struct Recorder : InputSink {
     std::map<int, int> buttons, axes;
-    bool stopped = false;
-    void start() override {}
+    bool stopped = false, enabled = false;
+    void start(bool gamepad) override { enabled = gamepad; }
+    void stop_gamepad() override { enabled = false; }
     void emit(Device d, uint16_t type, uint16_t code, int value) override {
         CHECK(d == Device::Pad);
         if (type == EV_KEY) buttons[code] = value;
@@ -118,12 +119,15 @@ int main() {
     auto devices = envelope(msg);
     CHECK(RemoteInput::is_device_list(devices));
     {
+        Recorder disabled;
+        RemoteInput input(disabled, reply, {}, control, false);
+        input.handle(k_EStreamControlRemoteHID, devices, {}, 0, 0);
+        CHECK(!disabled.enabled && !open && !app);
+    }
+    {
         RemoteInput input(sink, reply, [&](uint16_t bits) { pressed = bits; }, control);
         auto hid = [&](const auto& bytes) { input.handle(k_EStreamControlRemoteHID, bytes, {}, 0, 0); };
-        input.hid = false;
-        hid(devices);
-        CHECK(!open && !app);
-        input.hid = true;
+        CHECK(sink.enabled);
         input.touch = false; // Raw finger forwarding is independent of Mobile Touch HID.
         hid(devices);
         hid(devices);
@@ -208,6 +212,11 @@ int main() {
         raw[1] = 0x05;
         hid(envelope(msg));
         CHECK(sink.axes[ABS_HAT0X] == -1 && sink.axes[ABS_HAT0Y] == -1);
+        input.disable_gamepad();
+        CHECK(!sink.enabled && !sink.stopped);
+        hid(devices);
+        hid(envelope(msg));
+        CHECK(announcements == 1 && !sink.axes[ABS_HAT0X] && !sink.axes[ABS_HAT0Y]);
     }
     CHECK(sink.stopped);
     // Physical pad wins irrespective of list ordering. Return to Mobile Touch

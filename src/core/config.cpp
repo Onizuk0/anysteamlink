@@ -163,6 +163,7 @@ bool HostConfig::load(const std::string& path, bool* generated_id) {
         else if (k == "use_nvfbc") use_nvfbc = (v == "1");
         else if (k == "microphone_sink") microphone_sink = v;
         else if (k == "allow_input") allow_input = (v == "1");
+        else if (k == "allow_gamepad") allow_gamepad = (v == "1");
         else if (k == "portal_restore_token") portal_restore_token = v;
         else if (k == "stream_pin") {
             // salt:hash. A malformed entry must not silently disable protection.
@@ -212,6 +213,7 @@ bool HostConfig::load(const std::string& path, bool* generated_id) {
         }
     }
     if (in.bad()) return false;
+    min_bitrate_kbps = std::min(min_bitrate_kbps, max_bitrate_kbps);
     if (generated_id) *generated_id = host_client_id == 0;
     ensure_defaults();
     return true;
@@ -220,6 +222,9 @@ bool HostConfig::load(const std::string& path, bool* generated_id) {
 bool HostConfig::save(const std::string& path) const {
     const auto p=std::filesystem::u8path(path);
     if (p.has_parent_path()) { std::error_code ec; std::filesystem::create_directories(p.parent_path(), ec); }
+    // These fields are stored as plain INI values, unlike hex-encoded profiles.
+    for (const auto* value : {&host_name, &microphone_sink, &portal_restore_token})
+        if (value->find_first_of("\r\n\0", 0, 3) != std::string::npos) return false;
     std::ostringstream out;
     out << "host_name=" << host_name << "\n"
         << "ui_language=" << ui_languages[ui_language_index(ui_language)].code << "\n"
@@ -251,6 +256,7 @@ bool HostConfig::save(const std::string& path) const {
         << "use_nvfbc=" << use_nvfbc << "\n"
         << "microphone_sink=" << microphone_sink << "\n"
         << "allow_input=" << allow_input << "\n"
+        << "allow_gamepad=" << allow_gamepad << "\n"
         << "portal_restore_token=" << portal_restore_token << "\n";
     if (stream_pin_enabled)
         out << "stream_pin=" << to_hex(stream_pin_salt.data(), stream_pin_salt.size()) << ":"

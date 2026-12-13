@@ -16,8 +16,8 @@ BUILD_DIR = REPO_ROOT / "build-linux-pkg"
 DIST_DIR = REPO_ROOT / "build" / "dist"
 
 PKG_NAME = "anysteamlink"
-PKG_VERSION = "0.2.0~beta1"
-PKG_ARCH_VERSION = "0.2.0beta1"
+PKG_VERSION = "0.2.0~beta2"
+PKG_ARCH_VERSION = "0.2.0beta2"
 PKG_RELEASE = "1"
 SUMMARY = "Steam Remote Play host for Linux (Beta, works alongside Steam)"
 DESCRIPTION = (

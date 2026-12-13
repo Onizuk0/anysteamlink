@@ -395,7 +395,9 @@ void UdpSession::handle_control(const uint8_t* payload, size_t len) {
                 std::lock_guard lock(cfg_mtx_);
                 video_settings_ = cfg_;
                 microphone_sink_ = cfg_.microphone_sink;
-                allow_hdr_ = cfg_.allow_hdr;
+                allow_hdr_ = cfg_.allow_hdr && cfg_.hdr_codec_enabled();
+                input_revoked_ = !cfg_.allow_input;
+                gamepad_revoked_ = !cfg_.allow_gamepad;
                 info_.enable_input &= input_sink_ && cfg_.allow_input;
                 info_.audio_channels = audio_ ? std::min(info_.audio_channels, cfg_.audio_channels) : 0;
             }
@@ -412,7 +414,7 @@ void UdpSession::handle_control(const uint8_t* payload, size_t len) {
             offer_ = advertise_video(video_settings_, is_video_codec_available);
             if (offer_.empty()) {
                 std::fprintf(stderr, "[ASL/Session] No enabled video encoder available\n");
-                fail(!video_settings_.allow_h264 && !video_settings_.allow_hevc && !video_settings_.allow_av1
+                fail(!video_settings_.ffmpeg_enabled() && !video_settings_.pyrowave_enabled()
                          ? Status::CodecsDisabled : Status::EncoderError);
                 return;
             }
@@ -421,7 +423,7 @@ void UdpSession::handle_control(const uint8_t* payload, size_t len) {
             PROTOBUF_C_SET_VALUE(init, reliable_data, false);
             init.supported_audio_codecs = acodecs; init.n_supported_audio_codecs = info_.audio_channels >= 6 ? 2 : info_.audio_channels ? 1 : 0;
             init.supported_video_codecs = offer_.data(); init.n_supported_video_codecs = offer_.size();
-            PROTOBUF_C_SET_VALUE(init, supports_remote_hid, info_.enable_input);
+            PROTOBUF_C_SET_VALUE(init, supports_remote_hid, info_.enable_input && !gamepad_revoked_);
             PROTOBUF_C_SET_VALUE(init, supports_touch_input, info_.enable_input);
             auto nb = pack_pb(reinterpret_cast<const ProtobufCMessage*>(&init));
             send_control(k_EStreamControlNegotiationInit, nb.data(), nb.size());
@@ -437,7 +439,7 @@ void UdpSession::handle_control(const uint8_t* payload, size_t len) {
         audio_format_ = negotiate_audio(info_.audio_channels, *msg);
         info_.audio_channels = audio_format_.channels;
         auto* choice = msg->config;
-        enable_hid_ = info_.enable_input && (!choice || !choice->has_enable_remote_hid || choice->enable_remote_hid);
+        enable_hid_ = info_.enable_input && !gamepad_revoked_ && (!choice || !choice->has_enable_remote_hid || choice->enable_remote_hid);
         enable_touch_ = info_.enable_input && (!choice || !choice->has_enable_touch_input || choice->enable_touch_input);
         const auto* caps = msg->streaming_client_caps;
         const bool hdr_client = caps && caps->n_supported_colorspaces &&
@@ -494,14 +496,15 @@ void UdpSession::handle_control(const uint8_t* payload, size_t len) {
         streaming_ = true;
         std::printf("[ASL/Network] FEC=%d low latency=%d priority requested=%d\n",
                     fec_enabled_, video_settings_.low_latency_networking, video_settings_.prioritize_network_traffic);
+        info_.enable_input &= !input_revoked_;
+        enable_hid_ &= !gamepad_revoked_;
         if (info_.enable_input) {
             auto control = [this](uint8_t type, const ProtobufCMessage& msg) {
                 auto body = pack_pb(&msg);
                 send_control(type, body.data(), body.size());
             };
             input_ = std::make_unique<RemoteInput>(*input_sink_, [this](const auto& cmd){ send_hid(cmd); },
-                                                   on_pad_, control);
-            input_->hid = enable_hid_;
+                                                   on_pad_, control, enable_hid_);
             input_->touch = enable_touch_;
         }
         std::printf("[ASL/Input] enabled=%d remote_hid=%d touch_input=%d early_list=%d\n",
@@ -536,7 +539,8 @@ void UdpSession::handle_control(const uint8_t* payload, size_t len) {
         // latest device list. Never replay input events from before streaming.
         if (RemoteInput::is_device_list({pb, pblen}))
             early_hid_list_.assign(pb, pb + pblen);
-    } else if (streaming_ && input_) {
+    } else if (streaming_ && input_ && !input_revoked_) {
+        if (gamepad_revoked_) input_->disable_gamepad();
         input_->handle(mtype, {pb, pblen}, viewport_.load(), profile_.width, profile_.height);
     }
     std::fflush(stdout);
@@ -982,7 +986,11 @@ void UdpSession::recv_loop() {
             fail(Status::TimedOut);
             break;
         }
-        if (input_) input_->poll_feedback();
+        if (input_revoked_) input_.reset();
+        if (input_) {
+            if (gamepad_revoked_) input_->disable_gamepad();
+            input_->poll_feedback();
+        }
         retry_control();
         fd_set rfds; FD_ZERO(&rfds); FD_SET(sock_, &rfds);
         timeval tv{0, 20000};
@@ -1051,12 +1059,14 @@ void UdpSession::recv_loop() {
             const auto delta = static_cast<int16_t>(pkt_id - expected_ctrl_rx_id_);
             if (ch == 1 && delta > 64) continue;
             send_ack(ch, pkt_id, ts);
-            if (ch == 2 && type == 5 && blen > 1 && body[0] == k_EStreamStatsLogMessage) {
+            if (authenticated_ && ch == 2 && type == 5 && blen > 1 && body[0] == k_EStreamStatsLogMessage) {
                 if (auto* log_msg = clog_msg__unpack(nullptr, blen - 1, body + 1)) {
                     if (log_msg->message && log_msg->message[0] != '\0') {
                         std::string line(log_msg->message);
                         while (!line.empty() && (line.back() == '\n' || line.back() == '\r'))
                             line.pop_back();
+                        for (char& c : line)
+                            if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f) c = ' ';
                         if (!line.empty()) {
                             std::printf("[ASL/Client] %s\n", line.c_str());
                             std::fflush(stdout);

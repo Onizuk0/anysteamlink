@@ -258,12 +258,6 @@ int main(int argc, char** argv) {
 
     EncoderOptions opt444 = opt;
     opt444.yuv444 = true;
-    if (FFmpegEncoder::is_codec_available(codec, opt444)) {
-        CHECK(enc.init(codec, 320, 240, {30, 1}, 4000, EncodeQuality::Fast, LatencyMode::Low, opt444));
-        input.width = 320;
-        input.height = 240;
-        input.rgba.assign(320 * 240 * 4, 128);
-        EncodedPacket out444;
-        CHECK(enc.encode(input, out444) && !out444.annexb.empty());
-    }
+    CHECK(!FFmpegEncoder::is_codec_available(codec, opt444));
+    CHECK(!enc.init(codec, 320, 240, {30, 1}, 4000, EncodeQuality::Fast, LatencyMode::Low, opt444));
 }

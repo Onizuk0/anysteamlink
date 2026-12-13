@@ -36,10 +36,17 @@ private:
 
 class WindowsInput final : public InputSink {
 public:
-    void start() override {}
-    void stop() override {}
+    WindowsInput();
+    ~WindowsInput() override;
+    void start(bool gamepad) override;
+    void stop() override;
+    void gamepad(const GamepadState&, const GamepadState&) override;
+    void stop_gamepad() override;
+    void poll_rumble(const std::function<void(RumbleEffect)>& send) override;
     void emit(Device device, uint16_t type, uint16_t code, int value) override;
 private:
+    struct VirtualPad;
+    std::unique_ptr<VirtualPad> pad_;
     LONG x_=0, y_=0;
 };
 }

@@ -15,7 +15,9 @@ enum class Device { Keyboard, Mouse, Pointer, Pad, Motion };
 struct RumbleEffect { uint16_t low, high; uint32_t duration_ms; };
 struct InputSink {
     virtual ~InputSink() = default;
-    virtual void start() = 0;
+    virtual void start(bool gamepad) = 0;
+    virtual void gamepad(const GamepadState& state, const GamepadState& previous);
+    virtual void stop_gamepad() {}
     virtual void emit(Device device, uint16_t type, uint16_t code, int value) = 0;
     virtual void stop() = 0;
     virtual void poll_rumble(const std::function<void(RumbleEffect)>&) {}
@@ -29,12 +31,13 @@ inline constexpr uint16_t mouse_buttons[] = {BTN_LEFT, BTN_RIGHT, BTN_MIDDLE, BT
 class RemoteInput {
   public:
     RemoteInput(InputSink& output, RemotePad::Reply reply, std::function<void(uint16_t)> pressed,
-                mobile_touch::Send control = {});
+                mobile_touch::Send control = {}, bool enable_hid = true);
     ~RemoteInput();
     RemoteInput(const RemoteInput&) = delete;
     RemoteInput& operator=(const RemoteInput&) = delete;
     static bool is_device_list(std::span<const uint8_t>);
     void handle(uint8_t type, std::span<const uint8_t> bytes, Viewport view, int width, int height);
+    void disable_gamepad();
     void poll_feedback() {
         sink_.poll_rumble([this](RumbleEffect effect) { if (hid) pad_.rumble(effect.low, effect.high, effect.duration_ms); });
     }

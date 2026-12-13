@@ -113,6 +113,32 @@ int main() {
     click(970,194); // Toggle H.264 in the Video tab.
     run();
     CHECK(!saved.allow_h264 && saved.allow_hevc);
+#ifdef ASL_HAS_PYROWAVE
+    click(970,349); // PyroWave requires hardware encoding.
+    click(990,650); click(990,650); // Scroll six rows.
+    click(970,609); // 4:4:4 is unavailable.
+    run();
+    CHECK(!saved.allow_pyrowave && !saved.encoder.yuv444);
+    click(970,401); // Hardware encoding
+    click(970,609); // Still no PyroWave.
+    run();
+    CHECK(saved.encoder.hardware && !saved.encoder.yuv444);
+    click(191,125); // Back to the start of Video
+    click(970,349);
+    click(990,650); click(990,650);
+    click(970,609);
+    run();
+    CHECK(saved.allow_pyrowave && saved.encoder.yuv444);
+#endif
+    click(735,125); // Controls
+    click(970,194); // Disable remote control
+    click(970,246); // Gamepad must be locked.
+    run();
+    CHECK(!saved.allow_input && saved.allow_gamepad);
+    click(970,194);
+    click(970,246);
+    run();
+    CHECK(saved.allow_input && !saved.allow_gamepad);
     click(375,125); // Audio tab
     click(927,194); // Stream audio dropdown
     click(920,353); // 5.1

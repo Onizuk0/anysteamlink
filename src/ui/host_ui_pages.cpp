@@ -3,11 +3,23 @@
 #include "protocol/udp_session.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 namespace asl {
 namespace {
 constexpr SDL_Color green{51,176,109,255}, orange{225,134,54,255}, red{223,78,82,255};
 constexpr int collapsed=64, expanded=238;
+#ifdef ASL_HAS_PYROWAVE
+constexpr bool has_pyrowave = true;
+#else
+constexpr bool has_pyrowave = false;
+#endif
+bool uses_pyrowave(const VideoSettings& cfg) {
+    return has_pyrowave && cfg.pyrowave_enabled();
+}
+int bitrate_cap(const VideoSettings& cfg) {
+    return uses_pyrowave(cfg) ? cfg.max_bitrate_kbps : std::min(cfg.max_bitrate_kbps,150000);
+}
 bool inside(SDL_Rect rect,int x,int y) {
     const SDL_Point point{x,y};
     return SDL_PointInRect(&point,&rect);
@@ -126,7 +138,7 @@ void HostUI::stream_status(const HostConfig& c, int x, int y) {
     if (status==Status::Streaming) {color=green; message=label("Streaming","Идёт трансляция");}
     else if (status==Status::Connecting) message=label("Connecting…","Подключение…");
     else if (!disc_.online()) {color=red;message=label("Discovery unavailable","Поиск хоста недоступен");}
-    else if ((!c.allow_h264&&!c.allow_hevc&&!c.allow_av1&&!c.allow_pyrowave) ||
+    else if ((!c.ffmpeg_enabled() && !uses_pyrowave(c)) ||
         status==Status::NoCommonCodec || status==Status::CaptureStopped || status==Status::CodecsDisabled) {
         color=t_.muted;
         if (status==Status::NoCommonCodec) message=label("No common video codec","Нет общего видеокодека");
@@ -264,12 +276,12 @@ void HostUI::dashboard(int w,int h,const HostConfig& cfg) {
         stream_status(cfg,state.x+18,state.y+23);
         std::string codecs;
         for (const auto& [enabled,name] : {std::pair{cfg.allow_h264,"H.264"}, {cfg.allow_hevc,"HEVC"},
-                                           {cfg.allow_av1,"AV1"},{cfg.allow_pyrowave,"PyroWave"}})
+                                           {cfg.allow_av1,"AV1"},{uses_pyrowave(cfg),"PyroWave"}})
             if (enabled) codecs += (codecs.empty()?"":" / ") + std::string(name);
         const std::string quality = (cfg.max_width ? std::to_string(cfg.max_width)+"×"+std::to_string(cfg.max_height):
                                      label("Auto resolution","Авторазрешение")) + "  ·  " +
             (cfg.max_fps?std::to_string(cfg.max_fps)+" FPS":label("Auto FPS","Авто FPS"))+
-            "  ·  "+bitrate_label(cfg.max_bitrate_kbps)+(codecs.empty()?"":"  ·  "+codecs);
+            "  ·  "+bitrate_label(bitrate_cap(cfg))+(codecs.empty()?"":"  ·  "+codecs);
         text(small_,quality,state.x+18,state.y+60,t_.muted,state.w-36);
         std::string hint;
         using Mode = DiscoveryServer::SearchMode;
@@ -416,6 +428,7 @@ void HostUI::settings(SDL_Rect r,const HostConfig& c) {
         std::function<void()> activate;
         std::optional<bool> enabled;
         std::vector<Choice> choices;
+        bool available = true;
     };
     std::vector<Setting> rows;
     const auto edit=[this](std::function<void(HostConfig&)> update) {
@@ -437,15 +450,22 @@ void HostUI::settings(SDL_Rect r,const HostConfig& c) {
         }
         rows.push_back({std::move(title),std::move(detail),std::move(value),{},{},std::move(choices)});
     };
+    // Keep rows stable and preferences intact while the prerequisite is off.
+    const auto require=[&](bool available, const std::string& prerequisite) {
+        if (available) return;
+        auto& row=rows.back();
+        row.available=false;
+        row.detail=label("Requires ","Требуется ")+prerequisite+". "+row.detail;
+    };
     const auto automatic=label("Auto","Авто");
     const auto numeric_options=[&](std::initializer_list<int> values, std::string suffix) {
         std::vector<std::pair<int,std::string>> options;
         for (int value:values) options.emplace_back(value,value?std::to_string(value)+suffix:automatic);
         return options;
     };
-    const auto bitrate_options=[](std::initializer_list<int> values){
+    const auto bitrate_options=[](std::initializer_list<int> values, int cap){
         std::vector<std::pair<int,std::string>> options;
-        for (int value:values) options.emplace_back(value,bitrate_label(value));
+        for (int value:values) if (value<=cap) options.emplace_back(value,bitrate_label(value));
         return options;
     };
 
@@ -458,8 +478,14 @@ void HostUI::settings(SDL_Rect r,const HostConfig& c) {
                            "Более чёткое видео при том же битрейте на устройствах с поддержкой H.265."),&VideoSettings::allow_hevc);
         codec("AV1",label("Efficient video compression on devices with AV1 support.",
                           "Эффективно сжимает видео на устройствах с поддержкой AV1."),&VideoSettings::allow_av1);
-        codec("PyroWave",label("Experimental codec for clients that support PyroWave.",
+        if (has_pyrowave) {
+            codec("PyroWave",label("Experimental codec for clients that support PyroWave.",
                                "Экспериментальный кодек для клиентов с поддержкой PyroWave."),&VideoSettings::allow_pyrowave);
+            require(c.encoder.hardware,label("Hardware encoding","Аппаратное кодирование"));
+        }
+        const bool pyro=uses_pyrowave(c);
+        const bool standard=c.ffmpeg_enabled();
+        const std::string standard_codecs="H.264 / HEVC / AV1";
         using Size=std::pair<int,int>;
         const auto resolution=[&](Size size){
             return size.first?std::to_string(size.first)+"×"+std::to_string(size.second):automatic;
@@ -480,9 +506,12 @@ void HostUI::settings(SDL_Rect r,const HostConfig& c) {
         select(label("Maximum bitrate","Максимальный битрейт"),
                label("Limits how much data video can send each second. Raise it if the picture looks blocky.",
                      "Ограничивает объём видеоданных в секунду. Увеличь лимит, если картинка распадается на квадраты."),
-               c.max_bitrate_kbps,bitrate_label(c.max_bitrate_kbps),
-               bitrate_options({2000,5000,10000,15000,25000,35000,50000,80000,100000,150000,200000,300000,500000}),
-               [](auto& next,int value){next.max_bitrate_kbps=value;});
+               bitrate_cap(c),bitrate_label(bitrate_cap(c)),
+               bitrate_options({2000,5000,10000,15000,25000,35000,50000,80000,100000,150000,200000,300000,500000},pyro?500000:150000),
+               [](auto& next,int value){
+                   next.max_bitrate_kbps=value;
+                   next.min_bitrate_kbps=std::min(next.min_bitrate_kbps,value);
+               });
         toggle(label("Adaptive bitrate","Адаптивный битрейт"),
                label("Reduces bitrate when the network struggles and raises it when the connection recovers.",
                      "Снижает битрейт при проблемах с сетью и повышает его, когда связь восстановится."),
@@ -490,14 +519,16 @@ void HostUI::settings(SDL_Rect r,const HostConfig& c) {
         select(label("Minimum bitrate","Минимальный битрейт"),
                label("Sets how far adaptive bitrate can drop when the connection slows down.",
                      "Задаёт нижнюю границу битрейта при замедлении сети, если включена адаптация."),
-               c.min_bitrate_kbps,bitrate_label(c.min_bitrate_kbps),bitrate_options({1000,2000,4000,8000,15000,25000,50000}),
+               c.min_bitrate_kbps,bitrate_label(c.min_bitrate_kbps),bitrate_options({1000,2000,4000,8000,15000,25000,50000},bitrate_cap(c)),
                [](auto& next,int value){next.min_bitrate_kbps=value;});
+        require(c.auto_bitrate,label("Adaptive bitrate","Адаптивный битрейт"));
         select(label("Video quality","Качество видео"),
                label("Choose how much work the encoder does. Higher quality needs more processing time.",
                      "Задаёт, сколько работы выполняет кодировщик. Высокое качество может увеличить время кодирования."),
                c.quality,automatic,{{EncodeQuality::Auto,automatic},{EncodeQuality::Fast,label("Fast","Быстро")},
                                     {EncodeQuality::Balanced,label("Balanced","Баланс")},{EncodeQuality::Beautiful,label("High quality","Качество")}},
                [](auto& next,EncodeQuality quality){next.quality=quality;});
+        require(standard,standard_codecs);
         toggle(label("Hardware encoding","Аппаратное кодирование"),
                label("Uses the graphics chip to encode video and reduce CPU load.",
                      "Кодирует видео на графическом чипе, чтобы разгрузить процессор."),
@@ -507,26 +538,35 @@ void HostUI::settings(SDL_Rect r,const HostConfig& c) {
                      "Задаёт число потоков CPU для кодирования видео. В режиме «Авто» число потоков выбирает кодировщик."),
                c.encoder.software_threads,std::to_string(c.encoder.software_threads),numeric_options({0,1,2,4,6,8,12,16,24,32,64},""),
                [](auto& next,int threads){next.encoder.software_threads=threads;});
+        require(standard,standard_codecs);
         select(label("Encoding latency","Задержка кодирования"),
                label("Lower modes shorten the time between capture and sending the frame.",
                      "Режимы с низкой задержкой сокращают время от захвата кадра до отправки."),
                c.latency,automatic,{{LatencyMode::Balanced,label("Balanced","Баланс")},{LatencyMode::Low,label("Low","Низкая")},
                                     {LatencyMode::UltraLow,label("Ultra low","Сверхнизкая")}},
                [](auto& next,LatencyMode mode){next.latency=mode;});
+        require(standard,standard_codecs);
         toggle(label("Bitrate overlay","Индикатор битрейта"),
                label("Shows the current bitrate on top of the SDR stream.","Показывает текущий битрейт поверх SDR-трансляции."),
                c.show_overlay,[](auto& next){next.show_overlay=!next.show_overlay;});
-        toggle(label("Full color detail (4:4:4)","Полная детализация цвета (4:4:4)"),
+        if (has_pyrowave) {
+            toggle(label("Full color detail (4:4:4)","Полная детализация цвета (4:4:4)"),
                label("Keeps more color detail for text and fine edges on supported clients.",
                      "Сохраняет детали цвета у текста и тонких линий на совместимых клиентах."),
-               c.encoder.yuv444,[](auto& next){next.encoder.yuv444=!next.encoder.yuv444;});
+                   c.encoder.yuv444,[](auto& next){next.encoder.yuv444=!next.encoder.yuv444;});
+            require(pyro,"PyroWave");
+        }
         toggle("HDR10",label("Allows HDR where capture and playback support it. Restart ASL to apply.",
                              "Разрешает HDR при поддержке захватом и клиентом. Для применения перезапусти ASL."),
                c.allow_hdr,[](auto& next){next.allow_hdr=!next.allow_hdr;});
-#ifndef _WIN32
+        require(c.hdr_codec_enabled(),"HEVC / AV1");
+#ifdef ASL_HAVE_NVFBC
         toggle("NvFBC",label("Prefers NVIDIA screen capture on X11. Restart ASL to apply.",
                              "Предпочитает захват экрана через NVIDIA на X11. Для применения перезапусти ASL."),
                c.use_nvfbc,[](auto& next){next.use_nvfbc=!next.use_nvfbc;});
+        const auto* wl=std::getenv("WAYLAND_DISPLAY");
+        const auto* display=std::getenv("DISPLAY");
+        require((!wl || !*wl) && display && *display,"X11");
 #endif
     } else if (category_==1) {
         select(label("Stream audio","Звук трансляции"),
@@ -561,6 +601,16 @@ void HostUI::settings(SDL_Rect r,const HostConfig& c) {
                label("Lets the connected client control this PC with a keyboard, mouse or gamepad.",
                      "Разрешает клиенту управлять этим ПК с клавиатуры, мыши или геймпада."),
                c.allow_input,[](auto& next){next.allow_input=!next.allow_input;});
+        toggle(label("Virtual gamepad","Виртуальный геймпад"),
+#ifdef _WIN32
+               label("Emulates an Xbox 360 controller. Install ViGEmBus and reconnect.",
+                     "Эмулирует геймпад Xbox 360. Установи ViGEmBus и подключись заново."),
+#else
+               label("Uses uinput for gamepad and motion controls. Reconnect to enable.",
+                     "Использует uinput для геймпада и датчиков движения. Для включения подключись заново."),
+#endif
+               c.allow_gamepad,[](auto& next){next.allow_gamepad=!next.allow_gamepad;});
+        require(c.allow_input,label("Remote control","Удалённое управление"));
     } else {
         toggle(label("Light theme","Светлая тема"),
                label("Switches the application to a light background.","Переключает приложение на светлый фон."),
@@ -583,19 +633,22 @@ void HostUI::settings(SDL_Rect r,const HostConfig& c) {
     const int visible=std::max(1,(r.h-60-39+stride-row_h)/stride);
     const int max_scroll=std::max(0,int(rows.size())-visible);
     scroll_=std::clamp(scroll_,0,max_scroll);
+    selected_setting_=std::clamp(selected_setting_,0,int(rows.size())-1);
     int details=selected_setting_;
     SDL_Rect anchor{};
     for (int i=scroll_;i<int(rows.size()) && i<scroll_+visible;++i) {
         const auto& setting=rows[i];
         const SDL_Rect line{list_x,y+(i-scroll_)*stride,list_w,row_h};
         const bool hover=open_choice_<0 && inside(line,mx_,my_);
-        if (hover || focus_==int(targets_.size()) || focus_==int(targets_.size())+1) details=i;
+        if (hover || focus_==int(targets_.size()) || (setting.available && focus_==int(targets_.size())+1)) details=i;
         round(line,10,hover || i==selected_setting_?t_.hover:t_.raised);
         const int control_width=setting.enabled?65:std::clamp(list_w/3,118,180);
         const SDL_Rect control{line.x+line.w-control_width-6,line.y+5,control_width,line.h-10};
-        text(body_,setting.title,line.x+12,line.y+12,t_.text,line.w-control_width-27);
+        text(body_,setting.title,line.x+12,line.y+12,setting.available?t_.text:t_.muted,line.w-control_width-27);
         action(line,[this,i]{selected_setting_=i;});
-        if (setting.enabled) {
+        if (!setting.available) {
+            text(body_,"—",control.x+control.w/2,line.y+12,t_.muted,control.w,true);
+        } else if (setting.enabled) {
             toggle_switch(control,*setting.enabled,[this,i,update=setting.activate]{selected_setting_=i;update();});
         } else if (!setting.choices.empty()) {
             button(control,setting.value+" ▾",[this,i]{selected_setting_=open_choice_=i;focus_=-1;});

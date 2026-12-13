@@ -82,7 +82,8 @@ private:
     void worker_loop(int search_pipe);
     void answer_search(const sockaddr_in& from, uint16_t port);
     void expire_pairing();
-    bool authorize(const PairedClient& client);
+    bool authorize(const PairedClient& client, uint64_t pin_revision);
+    uint64_t pin_revision_ = 0; // Protected by cfg_mtx_ along with the saved PIN.
     // Owned by the discovery worker. Revalidate the original request after the
     // round trip so unpair, PIN expiration and changes of key take effect.
     struct PendingProof {
@@ -93,6 +94,7 @@ private:
         std::vector<uint8_t> request;
         std::array<uint8_t, 32> challenge{};
         std::optional<std::vector<uint8_t>> answer;
+        uint64_t pin_revision;
     };
     std::optional<PendingProof> proof_;
     void send_proof_request();
@@ -107,6 +109,7 @@ private:
     std::mutex& cfg_mtx_;
     std::string cfg_path_;
     Socket sock_ = -1;
+    uint16_t bound_port_ = 0;
     std::atomic<bool> running_{false};
     std::atomic<SearchMode> search_mode_{SearchMode::Checking};
     std::function<std::string()> helper_path_;

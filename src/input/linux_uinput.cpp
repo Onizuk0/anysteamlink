@@ -97,10 +97,11 @@ bool LinuxUinput::create(Device device) {
     return true;
 }
 
-void LinuxUinput::start() {
+void LinuxUinput::start(bool gamepad) {
     stop();
-    for (auto device : {Device::Keyboard, Device::Mouse, Device::Pointer, Device::Pad})
-        if (!create(device)) break;
+    for (auto device : {Device::Keyboard, Device::Mouse, Device::Pointer})
+        create(device);
+    if (gamepad) create(Device::Pad);
 }
 
 void LinuxUinput::poll_rumble(const std::function<void(RumbleEffect)>& send) {
@@ -172,10 +173,20 @@ void LinuxUinput::emit(Device dev, uint16_t type, uint16_t code, int value) {
         fd = -1;
     }
 }
-void LinuxUinput::stop() {
+void LinuxUinput::stop_gamepad() {
     effects_.fill(std::nullopt);
     active_effect_ = -1;
     motion_attempted_ = false;
+    for (auto d : {Device::Pad, Device::Motion}) {
+        auto& fd = fds_[int(d)];
+        if (fd < 0) continue;
+        ioctl(fd, UI_DEV_DESTROY);
+        close(fd);
+        fd = -1;
+    }
+}
+void LinuxUinput::stop() {
+    stop_gamepad();
     for (auto& fd : fds_)
         if (fd >= 0) {
             ioctl(fd, UI_DEV_DESTROY);

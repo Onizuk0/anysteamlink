@@ -15,7 +15,7 @@
 </div>
 
 > [!WARNING]
-> **Versión Beta (`0.2.0-beta.1`):** AnySteamLink se encuentra actualmente en fase **beta**. Todavía **no se ha probado por completo** en todas las distribuciones de Linux, entornos de escritorio, configuraciones de Windows, GPU y dispositivos cliente. Úsalo solo en una **red local de confianza**, ya que el vídeo y el audio se transmiten sin cifrar.
+> **Versión Beta (`0.2.0-beta.2`):** AnySteamLink se encuentra actualmente en fase **beta**. Todavía **no se ha probado por completo** en todas las distribuciones de Linux, entornos de escritorio, configuraciones de Windows, GPU y dispositivos cliente. Úsalo solo en una **red local de confianza**, ya que el vídeo y el audio se transmiten sin cifrar.
 
 ---
 
@@ -42,7 +42,7 @@ Está escrito en **C++20** con una interfaz nativa en **SDL2** (sin WebUI en el 
 | **Compatibilidad de clientes** | Funciona directamente con la app **oficial de Steam Link** (Android, iOS, Steam Deck, TV) | Requiere instalar el cliente independiente Moonlight |
 | **Convivencia con Steam** | **Funciona junto con Steam** en el mismo PC (`PC` y `PC (ASL)` aparecen lado a lado) | Reemplaza o compite con el flujo de Steam Remote Play |
 | **PyroWave de latencia ultrabaja** | Códec wavelet **Vulkan PyroWave** integrado para mínima latencia | No compatible (solo H.264 / HEVC / AV1) |
-| **Códecs y color** | **H.264, HEVC, AV1, PyroWave**, **HDR10 (`BT.2020/PQ`)**, **YUV 4:4:4** | H.264, HEVC, AV1, HDR, YUV 4:4:4 |
+| **Códecs y color** | **H.264, HEVC, AV1, PyroWave**, **HDR10 (HEVC / AV1, `BT.2020/PQ`)**, **YUV 4:4:4 (PyroWave)** | H.264, HEVC, AV1, HDR, YUV 4:4:4 |
 | **Linux Wayland y X11** | **PipeWire ScreenCast** nativo + **NvFBC** opcional en X11; paquetes `.deb`, `.rpm` y Arch configuran permisos y firewall automáticamente | Configuración manual de portal/headless o `cap_sys_admin` según la distro |
 | **Interfaz y experiencia** | App nativa en **C++20 + SDL2**, temas claro/oscuro, **8 idiomas**, bandeja del sistema | WebUI en navegador para configurar el host |
 | **Lanzador remoto** | **Lanzador remoto** integrado a pantalla completa con portadas PNG, comandos de inicio/cierre y carpetas de trabajo | Lista básica de apps sin lanzador SDL con portadas |
@@ -54,9 +54,9 @@ Está escrito en **C++20** con una interfaz nativa en **SDL2** (sin WebUI en el 
 ## Características principales
 
 - **Códecs de vídeo:** H.264, HEVC, AV1 (NVENC / VAAPI / QSV / AMF / software) + **Vulkan PyroWave**.
-- **Color y calidad:** HDR10 (`BT.2020/PQ`), YUV 4:4:4, tasa de bits adaptativa, límites mínimo/máximo, límites de FPS y resolución, preajustes de latencia y calidad.
+- **Color y calidad:** HDR10 (HEVC / AV1, `BT.2020/PQ`), YUV 4:4:4 (PyroWave), tasa de bits adaptativa, límites mínimo/máximo, límites de FPS y resolución, preajustes de latencia y calidad.
 - **Audio:** Opus / PCM hasta **7.1** (`48 kHz`) y enrutamiento de micrófono remoto en Linux.
-- **Control:** ratón, teclado, control táctil, mando virtual en Linux (`uinput`) y soporte de **Mobile Touch**.
+- **Control:** ratón, teclado, control táctil, mando virtual en Linux (`uinput`) / Windows (`ViGEmBus`) y soporte de **Mobile Touch**.
 - **Modos de detección:**
   - **Predeterminado:** escucha en UDP `27047` y comparte UDP `27036` con Steam mediante `asl-discovery` (Linux) o el servicio `AnySteamLinkDiscovery` (Windows).
   - `--with-steam`: solicita un receptor temporal de sesión en Linux mediante `systemd-run`.
@@ -66,31 +66,31 @@ Está escrito en **C++20** con una interfaz nativa en **SDL2** (sin WebUI en el 
 
 ---
 
-## Instalación (`0.2.0-beta.1`)
+## Instalación (`0.2.0-beta.2`)
 
-Los paquetes x86-64 precompilados están en [`build/dist/`](build/dist/):
+Descarga los paquetes x86-64 desde [GitHub Releases](https://github.com/Onizuk0/anysteamlink/releases) cuando estén disponibles. Ejecuta los comandos de instalación desde la carpeta donde descargaste los paquetes.
 
 ### Linux (paquetes nativos)
 Los paquetes configuran automáticamente `cap_net_raw` en `asl-discovery`, permisos de `/dev/uinput` y reglas de `ufw` / `firewalld`:
 
 - **Debian / Ubuntu:**
   ```sh
-  sudo apt install ./build/dist/anysteamlink_0.2.0~beta1-1_amd64.deb
+  sudo apt install ./anysteamlink_0.2.0~beta2-1_amd64.deb
   ```
 - **Fedora:**
   ```sh
-  sudo dnf install ./build/dist/anysteamlink-0.2.0~beta1-1.x86_64.rpm
+  sudo dnf install ./anysteamlink-0.2.0~beta2-1.x86_64.rpm
   ```
 - **Arch / CachyOS:**
   ```sh
-  sudo pacman -U ./build/dist/anysteamlink-0.2.0beta1-1-x86_64.pkg.tar.zst
+  sudo pacman -U ./anysteamlink-0.2.0beta2-1-x86_64.pkg.tar.zst
   ```
 
 ### Windows 10 / 11 (x64)
-- **Instalador (recomendado):** `build/dist/AnySteamLink-Setup-x64.exe` — permite elegir la ruta de instalación, crea accesos directos en el menú Inicio y escritorio, registra el servicio `AnySteamLinkDiscovery`, añade reglas en el Firewall de Windows e incluye `Uninstall.exe`.
-- **Archivo portable:** `build/dist/AnySteamLink-Windows-x64.zip` — descomprime y ejecuta sin instalar.
+- **Instalador (recomendado):** `AnySteamLink-Setup-x64.exe` — permite elegir la ruta de instalación, crea accesos directos en el menú Inicio y escritorio, registra el servicio `AnySteamLinkDiscovery`, añade reglas en el Firewall de Windows e incluye `Uninstall.exe`.
+- **Archivo portable:** `AnySteamLink-Windows-x64.zip` — descomprime y ejecuta sin instalar.
 
-> **Nota para Windows:** el mando virtual (`ViGEm`) aún no está implementado en Windows; son compatibles ratón, teclado, audio, captura DXGI Desktop Duplication (con HDR10 y respaldo GDI), Vulkan PyroWave y bandeja del sistema.
+> **Mando en Windows** — Para emular un mando Xbox 360, instala el controlador opcional [ViGEmBus 1.22.0](https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0). Activa el control remoto y el mando virtual en los ajustes y vuelve a conectar el cliente. El ratón y el teclado funcionan sin el controlador. XInput admite vibración y carece de sensores de movimiento.
 
 ---
 

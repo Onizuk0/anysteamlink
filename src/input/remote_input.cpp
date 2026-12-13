@@ -46,10 +46,11 @@ uint16_t linux_key(uint32_t usage) {
 }
 
 RemoteInput::RemoteInput(InputSink& output, RemotePad::Reply reply, std::function<void(uint16_t)> pressed,
-                         mobile_touch::Send control)
+                         mobile_touch::Send control, bool enable_hid)
     : sink_(output), pressed_(std::move(pressed)),
       pad_(std::move(reply), [this](GamepadState state) { gamepad(state); }), control_(std::move(control)) {
-    sink_.start();
+    hid = enable_hid;
+    sink_.start(hid);
 }
 RemoteInput::~RemoteInput() {
     pad_.reset();
@@ -92,34 +93,46 @@ void RemoteInput::button(int button, bool down) {
         break;
     }
 }
-void RemoteInput::gamepad(GamepadState state) {
-    const uint16_t changed = state.buttons ^ last_.buttons;
+void RemoteInput::disable_gamepad() {
+    if (!hid) return;
+    hid = false;
+    pad_.reset();
+    sink_.stop_gamepad();
+}
+
+void InputSink::gamepad(const GamepadState& state, const GamepadState& previous) {
+    auto sync = [this](Device d) { emit(d, EV_SYN, SYN_REPORT, 0); };
+    const uint16_t changed = state.buttons ^ previous.buttons;
     for (size_t i = 0; i < std::size(pad_buttons); ++i) {
         if (changed & (1u << i))
-            sink_.emit(Device::Pad, EV_KEY, pad_buttons[i], (state.buttons >> i) & 1);
+            emit(Device::Pad, EV_KEY, pad_buttons[i], (state.buttons >> i) & 1);
     }
     auto bit = [&](int i) { return (state.buttons >> i) & 1; };
     for (int i = 0; i < 6; ++i) {
-        if (i >= 4)
-            state.axes[i] = std::max<int16_t>(0, state.axes[i]);
-        if (last_.axes[i] != state.axes[i])
-            sink_.emit(Device::Pad, EV_ABS, pad_axes[i], state.axes[i]);
+        if (previous.axes[i] != state.axes[i])
+            emit(Device::Pad, EV_ABS, pad_axes[i], state.axes[i]);
     }
     if (changed & (3 << 13))
-        sink_.emit(Device::Pad, EV_ABS, ABS_HAT0X, bit(14) - bit(13));
+        emit(Device::Pad, EV_ABS, ABS_HAT0X, bit(14) - bit(13));
     if (changed & (3 << 11))
-        sink_.emit(Device::Pad, EV_ABS, ABS_HAT0Y, bit(12) - bit(11));
-    if (changed || last_.axes != state.axes)
+        emit(Device::Pad, EV_ABS, ABS_HAT0Y, bit(12) - bit(11));
+    if (changed || previous.axes != state.axes)
         sync(Device::Pad);
     if (state.gyro_present || state.accel_present) {
         for (int i = 0; i < 3; ++i) {
-            if (state.gyro_present) sink_.emit(Device::Motion, EV_ABS, ABS_RX + i, state.gyro[i]);
-            if (state.accel_present) sink_.emit(Device::Motion, EV_ABS, ABS_X + i, state.accel[i]);
+            if (state.gyro_present) emit(Device::Motion, EV_ABS, ABS_RX + i, state.gyro[i]);
+            if (state.accel_present) emit(Device::Motion, EV_ABS, ABS_X + i, state.accel[i]);
         }
         if (state.sensor_time_us)
-            sink_.emit(Device::Motion, EV_MSC, MSC_TIMESTAMP, static_cast<int32_t>(state.sensor_time_us));
+            emit(Device::Motion, EV_MSC, MSC_TIMESTAMP, static_cast<int32_t>(state.sensor_time_us));
         sync(Device::Motion);
     }
+}
+
+void RemoteInput::gamepad(GamepadState state) {
+    const uint16_t changed = state.buttons ^ last_.buttons;
+    for (int i : {4, 5}) state.axes[i] = std::max<int16_t>(0, state.axes[i]);
+    sink_.gamepad(state, last_);
     last_ = state;
     if (pressed_ && (changed & state.buttons))
         pressed_(changed & state.buttons);

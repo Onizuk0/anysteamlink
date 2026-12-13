@@ -4,7 +4,8 @@ namespace asl {
 class LinuxUinput final : public InputSink {
   public:
     ~LinuxUinput() override { stop(); }
-    void start() override;
+    void start(bool gamepad = true) override;
+    void stop_gamepad() override;
     void stop() override;
     void emit(Device, uint16_t, uint16_t, int) override;
     void poll_rumble(const std::function<void(RumbleEffect)>& send) override;

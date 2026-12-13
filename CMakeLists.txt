@@ -21,9 +21,6 @@ else()
     pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11 xext)
 endif()
 
-file(GLOB_RECURSE STEAM_CRYPTO_SRCS "third_party/steamproto/crypto/*.c")
-list(FILTER STEAM_CRYPTO_SRCS EXCLUDE REGEX "openssl|win32|apple|bcrypt|commoncrypto")
-
 add_library(steamproto STATIC
     third_party/protobuf-c/protobuf-c/protobuf-c.c
     third_party/steamproto/protobuf/discovery.pb-c.c
@@ -31,7 +28,7 @@ add_library(steamproto STATIC
     third_party/steamproto/protobuf/hiddevices.pb-c.c
     third_party/steamproto/protobuf/mobile_touch.pb-c.c
     third_party/steamproto/crc32c.c
-    ${STEAM_CRYPTO_SRCS}
+    third_party/steamproto/crypto/impl_mbedtls.c
 )
 target_include_directories(steamproto PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/protobuf-c
@@ -106,8 +103,8 @@ target_link_libraries(asl_core PUBLIC
     ZLIB::ZLIB
 )
 if(WIN32)
-    target_sources(asl_core PRIVATE src/windows/platform.cpp)
-    target_link_libraries(asl_core PUBLIC ws2_32 ole32 uuid gdi32 user32 d3d11 dxgi PkgConfig::SDL2)
+    target_sources(asl_core PRIVATE src/windows/platform.cpp src/windows/virtual_pad.cpp)
+    target_link_libraries(asl_core PUBLIC ws2_32 ole32 uuid gdi32 user32 d3d11 dxgi cfgmgr32 PkgConfig::SDL2)
 else()
     target_sources(asl_core PRIVATE
         src/input/linux_uinput.cpp
@@ -128,7 +125,7 @@ else()
     find_path(NVFBC_INCLUDE_DIR NvFBC.h)
     if(NVFBC_INCLUDE_DIR)
         target_include_directories(asl_core PRIVATE "${NVFBC_INCLUDE_DIR}")
-        target_compile_definitions(asl_core PRIVATE ASL_HAVE_NVFBC=1)
+        target_compile_definitions(asl_core PUBLIC ASL_HAVE_NVFBC=1)
         target_link_libraries(asl_core PRIVATE ${CMAKE_DL_LIBS})
     endif()
     include(CheckCXXSourceCompiles)
@@ -217,6 +214,11 @@ if(BUILD_TESTING AND NOT WIN32)
     target_link_options(asl_connect_test PRIVATE ${asl_udp_wrap})
     add_test(NAME session_connect_ack COMMAND asl_connect_test)
     set_tests_properties(session_connect_ack PROPERTIES TIMEOUT 10)
+    add_executable(asl_pin_change_test tests/pin_change_test.cpp tests/memory_udp.cpp)
+    target_link_libraries(asl_pin_change_test PRIVATE asl_core)
+    target_link_options(asl_pin_change_test PRIVATE ${asl_udp_wrap})
+    add_test(NAME pin_change COMMAND asl_pin_change_test)
+    set_tests_properties(pin_change PROPERTIES TIMEOUT 10)
     add_executable(asl_auth_test tests/auth_test.cpp)
     target_link_libraries(asl_auth_test PRIVATE asl_core)
     add_test(NAME auth_and_storage COMMAND asl_auth_test)

@@ -100,6 +100,38 @@ void codecs() {
     CHECK(c.profiles().empty());
 }
 
+void color_modes() {
+    Client c;
+    c.host.allow_pyrowave = true;
+    c.host.encoder.yuv444 = true;
+    c.supported[0] = k_EStreamVideoCodecPyrowave;
+    auto offer = advertise_video(c.host, [](CodecPref codec, const EncoderOptions& options) {
+        CHECK(options.yuv444 == (codec == CodecPref::Pyrowave));
+        return true;
+    });
+    CHECK(offer.size() == 4);
+    auto profiles = c.profiles();
+    CHECK(profiles.size() == 3 && profiles.front().encoder.yuv444);
+    CHECK(!profiles[1].encoder.yuv444 && !profiles[2].encoder.yuv444);
+    uint8_t value = 0;
+    ProtobufCMessageUnknownField field{39, PROTOBUF_C_WIRE_TYPE_VARINT, 1, &value};
+    c.config.base.unknown_fields = &field;
+    c.config.base.n_unknown_fields = 1;
+    CHECK(!c.first().encoder.yuv444);
+    value = 1;
+    CHECK(c.first().encoder.yuv444);
+    c.host.encoder.yuv444 = false;
+    CHECK(!c.first().encoder.yuv444);
+    c.host.encoder.hardware = false;
+    CHECK(advertise_video(c.host, available).size() == 3);
+    CHECK(negotiate_video(c.host, c.req, offer, c.msg).size() == 2);
+    c.host.allow_hevc = c.host.allow_av1 = false;
+    CHECK(!c.host.hdr_codec_enabled() && !c.host.pyrowave_enabled());
+    c.host.encoder.yuv444 = true;
+    c.supported[0] = h264;
+    CHECK(c.first().codec == CodecPref::H264 && !c.first().encoder.yuv444);
+}
+
 void limits() {
     Client c;
     PROTOBUF_C_SET_VALUE(c.config, desired_resolution_x, 1920);
@@ -222,6 +254,7 @@ void rates() {
 
 int main() {
     codecs();
+    color_modes();
     limits();
     extra_limits();
     rates();

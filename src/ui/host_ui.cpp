@@ -234,6 +234,7 @@ bool HostUI::change(const std::function<void(HostConfig&)>& update) {
         banner_ = label("Could not save settings", "Не удалось сохранить настройки");
         return false;
     }
+    if (session_) session_->restrict_input(next.allow_input, next.allow_gamepad);
     cfg_ = std::move(next);
     banner_.clear();
     return true;

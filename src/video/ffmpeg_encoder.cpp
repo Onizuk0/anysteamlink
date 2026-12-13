@@ -14,7 +14,7 @@ extern "C" {
 namespace asl {
 namespace {
 std::vector<std::string> candidates_for(CodecPref codec, const EncoderOptions& opt) {
-    if (codec == CodecPref::Auto)
+    if (codec == CodecPref::Auto || codec == CodecPref::Pyrowave || opt.yuv444)
         return {};
     std::string prefix = codec == CodecPref::AV1 ? "av1" : codec == CodecPref::HEVC ? "hevc" : "h264";
     std::vector<std::string> names;
@@ -73,12 +73,6 @@ bool FFmpegEncoder::init(CodecPref codec, int w, int h, FrameRate fps, int bitra
             c->color_trc = AVCOL_TRC_SMPTE2084;
             c->colorspace = AVCOL_SPC_BT2020_NCL;
             c->color_range = AVCOL_RANGE_MPEG;
-        } else if (options.yuv444) {
-            if (sname.ends_with("_qsv") || sname.ends_with("_amf")) {
-                avcodec_free_context(&c);
-                continue;
-            }
-            c->pix_fmt = AV_PIX_FMT_YUV444P;
         } else {
             c->pix_fmt = sname.ends_with("_qsv") || sname.ends_with("_amf") ? AV_PIX_FMT_NV12 : AV_PIX_FMT_YUV420P;
         }
@@ -216,21 +210,20 @@ bool FFmpegEncoder::encode(const CapturedFrame& in, EncodedPacket& out) {
     }
     if (av_frame_make_writable(frame_) < 0)
         return false;
-    const uint8_t* src_slices[1] = {in.rgba.data()};
-    int src_stride[1] = {in.width * 4};
+    const uint8_t* src_slices[4] = {in.rgba.data()};
+    int src_stride[4] = {in.width * 4};
     uint8_t* dst[4] = {frame_->data[0], frame_->data[1], frame_->data[2], nullptr};
     if (view.width != w_ || view.height != h_) {
         const ptrdiff_t stride[4] = {frame_->linesize[0], frame_->linesize[1], frame_->linesize[2], 0};
         if (av_image_fill_black(dst, stride, ctx_->pix_fmt, AVCOL_RANGE_MPEG, w_, h_) < 0)
             return false;
-        const int chroma_shift = (ctx_->pix_fmt == AV_PIX_FMT_YUV444P) ? 0 : 1;
         const int bytes_per_sample = options_.hdr10 ? 2 : 1;
         const bool interleaved = ctx_->pix_fmt == AV_PIX_FMT_NV12 || ctx_->pix_fmt == AV_PIX_FMT_P010LE;
         dst[0] += view.y * stride[0] + view.x * bytes_per_sample;
-        dst[1] += (view.y >> chroma_shift) * stride[1] +
-                  (interleaved ? view.x : (view.x >> chroma_shift)) * bytes_per_sample;
+        dst[1] += (view.y >> 1) * stride[1] +
+                  (interleaved ? view.x : (view.x >> 1)) * bytes_per_sample;
         if (dst[2])
-            dst[2] += (view.y >> chroma_shift) * stride[2] + (view.x >> chroma_shift) * bytes_per_sample;
+            dst[2] += (view.y >> 1) * stride[2] + (view.x >> 1) * bytes_per_sample;
     }
     if (sws_scale(sws_, src_slices, src_stride, 0, in.height, dst, frame_->linesize) != view.height)
         return false;
