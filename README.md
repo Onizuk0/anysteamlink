@@ -17,6 +17,9 @@
 > [!WARNING]
 > **Beta Release (`0.2.0-beta.2`):** AnySteamLink is currently in **beta**. It has **not yet been fully tested** across all Linux distributions, desktop environments, Windows setups, GPUs, and client devices. Please use it only on a **trusted local network**, as video and audio streams are transmitted unencrypted.
 
+> **Development Note (Project Using AI and Vibe-Coded):**
+> AnySteamLink is a Vibe-Coded project developed iteratively using AI, combined with testing on actual hardware and an automated test suite.
+
 ---
 
 ## Overview
