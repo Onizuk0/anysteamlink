@@ -1,0 +1,7 @@
+/build*/
+/cmake-build-*/
+/.asl-git/
+/client_id
+/has_client_id
+/anysteamlink.ini*
+/compile_commands.json

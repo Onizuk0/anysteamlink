@@ -1,0 +1,26 @@
+// Wire-compatible subset of Steam Link virtual controller messages.
+// Regenerate from third_party/steamproto with protoc --c_out=. protobuf/mobile_touch.proto
+syntax = "proto2";
+package asl_touch;
+
+message Control {
+    optional string name = 1;
+    optional int32 input_source = 3;
+    optional int32 input_mode = 4;
+    optional int32 input_element = 5;
+}
+message ActionSet {
+    optional int32 id = 1;
+    optional int32 parent_id = 2;
+    optional string name = 3;
+    repeated Control controls = 4;
+}
+message Config {
+    optional string name = 1;
+    repeated ActionSet actionsets = 2;
+}
+message Layouts {
+    // Use the client's automatic placement appropriate for its screen.
+    optional int32 input_mode = 2;
+    optional int32 mouse_mode = 3;
+}
